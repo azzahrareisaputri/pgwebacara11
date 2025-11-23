@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebGIS Kecamatan + GeoServer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+    <style>
+        body { margin: 0; font-family: Arial; }
+
+        /* Map lebih tinggi biar tabel tidak naik */
+        #map { 
+            height: 70vh; 
+            width: 100%;
+        }
+
+        table { 
+            width: 100%; 
+            border-collapse: collapse; 
+            margin-top: 30px; 
+        }
+
+        th, td { 
+            border: 1px solid black; 
+            padding: 8px; 
+        }
+
+        th { 
+            background-color: #eee; 
+        }
+
+        /* Legend rapi, kecil, tidak nutup map */
+        .legend {
+            background: white;
+            padding: 10px;
+            border: 1px solid #bbb;
+            box-shadow: 0 0 4px rgba(0,0,0,0.3);
+            line-height: 1.4;
+            z-index: 2000;
+            max-height: 200px; /* bisa discroll */
+            overflow-y: auto;
+            font-size: 13px;
+        }
+
+        /* Geser legend ke bawah sedikit agar tidak numpuk layer control */
+        .leaflet-top.leaflet-left .legend {
+            margin-top: 60px;
+            margin-left: 5px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<h2>Data Penduduk Kecamatan (MySQL)</h2>
+<table>
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Kecamatan</th>
+            <th>Luas</th>
+            <th>Jumlah Penduduk</th>
+            <th>Latitude</th>
+            <th>Longitude</th>
+        </tr>
+    </thead>
+    <tbody id="data-body"></tbody>
+</table>
+
+<script>
+// === 1. MAP & BASEMAP ===
+var map = L.map('map').setView([-7.8, 110.36], 12);
+
+var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19
+}).addTo(map);
+
+// === 2. WMS LAYERS ===
+var kecamatanLayer = L.tileLayer.wms("http://localhost:8080/geoserver/ne/wms", {
+    layers: "ne:kecamatan11",
+    format: "image/png",
+    transparent: true,
+    version: '1.1.0',
+    attribution: "GeoServer"
+}).addTo(map);
+
+var batasDesaLayer = L.tileLayer.wms("http://localhost:8080/geoserver/ne/wms", {
+    layers: "ne:ADMINISTRASIDESA_AR_25K",
+    format: "image/png",
+    transparent: true,
+    version: '1.1.0',
+    attribution: "GeoServer"
+}).addTo(map);
+
+var jalanLayer = L.tileLayer.wms("http://localhost:8080/geoserver/ne/wms", {
+    layers: "ne:JALAN_LN_25K",
+    format: "image/png",
+    transparent: true,
+    version: '1.1.0',
+    attribution: "GeoServer"
+}).addTo(map);
+
+// === 3. LAYER CONTROL ===
+L.control.layers(
+    { "OpenStreetMap": osm },
+    {
+        "Kecamatan": kecamatanLayer,
+        "Batas Desa": batasDesaLayer,
+        "Jalan": jalanLayer
+    }
+).addTo(map);
+
+// === 4. LEGEND ===
+var legend = L.control({ position: 'topleft' });
+
+legend.onAdd = function (map) {
+    var div = L.DomUtil.create('div', 'legend');
+    div.innerHTML = 
+        "<b>Kecamatan</b><br><img src='http://localhost:8080/geoserver/ne/wms?REQUEST=GetLegendGraphic&FORMAT=image/png&LAYER=ne:kecamatan11' /><br>" +
+        "<b>Batas Desa</b><br><img src='http://localhost:8080/geoserver/ne/wms?REQUEST=GetLegendGraphic&FORMAT=image/png&LAYER=ne:ADMINISTRASIDESA_AR_25K' /><br>" +
+        "<b>Jalan</b><br><img src='http://localhost:8080/geoserver/ne/wms?REQUEST=GetLegendGraphic&FORMAT=image/png&LAYER=ne:JALAN_LN_25K' />";
+    return div;
+};
+
+legend.addTo(map);
+
+// === 5. DATA MYSQL ===
+fetch("get_data.php")
+    .then(res => res.json())
+    .then(data => {
+        let tbody = document.getElementById("data-body");
+
+        data.forEach(row => {
+            tbody.innerHTML += `
+                <tr>
+                    <td>${row.id}</td>
+                    <td>${row.kecamatan}</td>
+                    <td>${row.luas}</td>
+                    <td>${row.jumlah_penduduk}</td>
+                    <td>${row.latitude}</td>
+                    <td>${row.longitude}</td>
+                </tr>
+            `;
+
+            L.marker([row.latitude, row.longitude])
+                .addTo(map)
+                .bindPopup(`
+                    <b>${row.kecamatan}</b><br>
+                    Penduduk: ${row.jumlah_penduduk}<br>
+                    Luas: ${row.luas} km²
+                `);
+        });
+    });
+
+</script>
+
+</body>
+</html>
